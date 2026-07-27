@@ -1,110 +1,151 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect } from 'react';
+import axios from 'axios';
+
+const API_URL = 'http://localhost:8080/api/items';
 
 function App() {
-  const [items, setItems] = useState([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState(null)
-  const [searchTerm, setSearchTerm] = useState('')
+  const [items, setItems] = useState([]);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
 
-  // State untuk Modal & Form
-  const [isModalOpen, setIsModalOpen] = useState(false)
+  // State Modal & Form
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isEdit, setIsEdit] = useState(false); // 👈 Tandai mode edit/tambah
+  const [editingId, setEditingId] = useState(null); // 👈 Simpan ID item yang diedit
   const [formData, setFormData] = useState({
     item_id: '',
     item_name: '',
     price: ''
-  })
-  const [isSubmitting, setIsSubmitting] = useState(false)
+  });
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Fetch Data Barang
-  const fetchItems = () => {
-    setLoading(true)
-    fetch('http://localhost:8080/api/items')
-      .then((res) => {
-        if (!res.ok) throw new Error('Gagal mengambil data.')
-        return res.json()
-      })
-      .then((data) => {
-        setItems(data)
-        setLoading(false)
-      })
-      .catch((err) => {
-        console.error('Error fetching data:', err)
-        setError(err.message)
-        setLoading(false)
-      })
-  }
+  // 1. Fetch Data
+  const fetchItems = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await axios.get(API_URL);
+      setItems(res.data);
+    } catch (err) {
+      console.error('Gagal ambil data:', err);
+      setError('Gagal terhubung ke server backend');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    fetchItems()
-  }, [])
+    fetchItems();
+  }, []);
 
-  // Handle Input Form Change
+  // 2. Buka Modal Tambah Barang Baru
+  const handleOpenAddModal = () => {
+    setIsEdit(false);
+    setEditingId(null);
+    setFormData({ item_id: '', item_name: '', price: '' });
+    setIsModalOpen(true);
+  };
+
+  // 3. Buka Modal Edit Barang & Fill Value dari Item
+  const handleEdit = (item) => {
+    setIsEdit(true);
+    const id = item.item_id || item.id;
+    setEditingId(id);
+    
+    // Auto-fill nilai form dari data item yang diklik
+    setFormData({
+      item_id: id,
+      item_name: item.item_name || item.name || '',
+      price: item.price || ''
+    });
+    
+    setIsModalOpen(true);
+  };
+
+  // 4. Handle Input Change Form
   const handleInputChange = (e) => {
-    const { name, value } = e.target
+    const { name, value } = e.target;
     setFormData((prev) => ({
       ...prev,
       [name]: value
-    }))
-  }
+    }));
+  };
 
-  // Handle Submit Form Tambah Barang
-  const handleSubmit = (e) => {
-    e.preventDefault()
+  // 5. Submit Form (Bisa untuk POST Tambah / PUT Update)
+  const handleSubmit = async (e) => {
+    e.preventDefault();
 
     if (!formData.item_id || !formData.item_name || !formData.price) {
-      alert('Semua field wajib diisi!')
-      return
+      alert('Semua field wajib diisi!');
+      return;
     }
 
-    setIsSubmitting(true)
+    setIsSubmitting(true);
 
-    fetch('http://localhost:8080/api/items', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
+    try {
+      const payload = {
         item_id: formData.item_id.toUpperCase(),
         item_name: formData.item_name,
         price: parseFloat(formData.price) || 0
-      })
-    })
-      .then((res) => {
-        if (!res.ok) throw new Error('Gagal menambah barang.')
-        return res.json()
-      })
-      .then((newItem) => {
-        // Tambah item baru langsung ke state tanpa reload
-        setItems((prev) => [...prev, newItem])
-        // Reset form & tutup modal
-        setFormData({ item_id: '', item_name: '', price: '' })
-        setIsModalOpen(false)
-      })
-      .catch((err) => {
-        alert(err.message)
-      })
-      .finally(() => {
-        setIsSubmitting(false)
-      })
-  }
+      };
 
-  // Filter Search
+      if (isEdit) {
+        // --- PROSES EDIT (PUT Request) ---
+        await axios.put(`${API_URL}/${editingId}`, payload);
+        
+        // Update data lokal di state
+        setItems((prev) =>
+          prev.map((item) =>
+            (item.item_id || item.id) === editingId ? { ...item, ...payload } : item
+          )
+        );
+      } else {
+        // --- PROSES TAMBAH (POST Request) ---
+        const res = await axios.post(API_URL, payload);
+        setItems((prev) => [...prev, res.data]);
+      }
+
+      // Reset & Tutup Modal
+      setFormData({ item_id: '', item_name: '', price: '' });
+      setIsModalOpen(false);
+    } catch (err) {
+      console.error('Gagal menyimpan barang:', err);
+      alert(isEdit ? 'Gagal memperbarui data' : 'Gagal menambah barang');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  // 6. Delete Item
+  const handleDelete = async (id) => {
+    if (window.confirm(`Yakin mau hapus item ID ${id}?`)) {
+      try {
+        await axios.delete(`${API_URL}/${id}`);
+        fetchItems();
+      } catch (err) {
+        alert('Gagal menghapus data');
+      }
+    }
+  };
+
+  // 7. Filter Search
   const filteredItems = items.filter((item) => {
-    const itemId = (item.item_id || item.id || '').toString().toLowerCase()
-    const itemName = (item.item_name || item.name || '').toString().toLowerCase()
-    const search = searchTerm.toLowerCase()
+    const itemId = (item.item_id || item.id || '').toString().toLowerCase();
+    const itemName = (item.item_name || item.name || '').toString().toLowerCase();
+    const search = searchTerm.toLowerCase();
 
-    return itemId.includes(search) || itemName.includes(search)
-  })
+    return itemId.includes(search) || itemName.includes(search);
+  });
 
-  // Format Rupiah
+  // 8. Format Rupiah
   const formatRupiah = (number) => {
     return new Intl.NumberFormat('id-ID', {
       style: 'currency',
       currency: 'IDR',
       minimumFractionDigits: 0
-    }).format(number)
-  }
+    }).format(number);
+  };
 
   // --- STYLES ---
   const styles = {
@@ -202,7 +243,6 @@ function App() {
       color: '#6b7280',
       fontSize: '16px'
     },
-    // --- STYLES MODAL ---
     modalOverlay: {
       position: 'fixed',
       top: 0,
@@ -241,18 +281,17 @@ function App() {
       fontWeight: '600',
       color: '#374151'
     },
-    label_modal_add_item: {
-      fontSize: '14px',
-      fontWeight: '600',
-      color: '#374151',
-      gap: '20px',
-    },
     formInput: {
       padding: '10px',
       border: '1px solid #d1d5db',
       borderRadius: '6px',
       fontSize: '14px',
       outline: 'none'
+    },
+    disabledInput: {
+      backgroundColor: '#f3f4f6',
+      color: '#9ca3af',
+      cursor: 'not-allowed'
     },
     modalActions: {
       display: 'flex',
@@ -278,7 +317,7 @@ function App() {
       cursor: 'pointer',
       fontWeight: '600'
     }
-  }
+  };
 
   return (
     <div style={styles.container}>
@@ -287,14 +326,14 @@ function App() {
         <h1 style={styles.title}>Item Master Data</h1>
         <input
           type="text"
-          placeholder="Search"
+          placeholder="Search..."
           value={searchTerm}
           onChange={(e) => setSearchTerm(e.target.value)}
           style={styles.searchInput}
         />
         <button
           style={styles.addButton}
-          onClick={() => setIsModalOpen(true)}
+          onClick={handleOpenAddModal}
         >
           + Add Item
         </button>
@@ -304,7 +343,7 @@ function App() {
       {loading ? (
         <div style={styles.statusMessage}>Loading data barang...</div>
       ) : error ? (
-        <div style={{ ...styles.statusMessage, color: '#ef4444' }}>Error: {error}</div>
+        <div style={{ ...styles.statusMessage, color: '#ef4444' }}>{error}</div>
       ) : (
         <div style={styles.tableContainer}>
           {filteredItems.length > 0 ? (
@@ -312,7 +351,7 @@ function App() {
               <thead style={styles.tableHeader}>
                 <tr>
                   <th style={{ ...styles.th, width: '20%', textAlign: 'center' }}>ITEM ID</th>
-                  <th style={{ ...styles.th, width: '45%', textAlign: 'center'}}>ITEM NAME</th>
+                  <th style={{ ...styles.th, width: '45%', textAlign: 'center' }}>ITEM NAME</th>
                   <th style={{ ...styles.th, width: '20%', textAlign: 'center' }}>PRICE</th>
                   <th style={{ ...styles.th, width: '15%', textAlign: 'center' }}>ACTION</th>
                 </tr>
@@ -320,16 +359,17 @@ function App() {
               <tbody>
                 {filteredItems.map((item) => (
                   <tr key={item.item_id || item.id} style={styles.tr}>
-                    <td style={{ ...styles.td, fontWeight: '500' }}>{item.item_id || item.id}</td>
+                    <td style={{ ...styles.td, fontWeight: '500', textAlign: 'center' }}>
+                      {item.item_id || item.id}
+                    </td>
                     <td style={styles.td}>{item.item_name || item.name}</td>
                     <td style={{ ...styles.td, textAlign: 'center', fontWeight: '600', color: '#059669' }}>
                       {formatRupiah(item.price)}
                     </td>
                     <td style={{ ...styles.td, textAlign: 'center' }}>
                       <div style={styles.tdAction}>
-                        <button style={styles.actionButton} title="Edit">✏️</button>
-                        <button style={styles.actionButton} title="Hapus">🗑️</button>
-                        <button style={styles.actionButton} title="Add">HendragSystem</button>
+                        <button style={styles.actionButton} onClick={() => handleEdit(item)}>✏️</button>
+                        <button style={styles.actionButton} onClick={() => handleDelete(item.item_id || item.id)}>🗑️</button>
                       </div>
                     </td>
                   </tr>
@@ -342,21 +382,27 @@ function App() {
         </div>
       )}
 
-      {/* --- MODAL POPUP TAMBAH BARANG --- */}
+      {/* Modal Popup (Bisa Tambah / Edit) */}
       {isModalOpen && (
         <div style={styles.modalOverlay}>
           <div style={styles.modalContent}>
-            <h2 style={styles.modalTitle}>Add New Item</h2>
+            <h2 style={styles.modalTitle}>
+              {isEdit ? 'Edit Item' : 'Add New Item'}
+            </h2>
             <form onSubmit={handleSubmit}>
               <div style={styles.formGroup}>
-                <label style={styles.label_modal_add_item}>Item ID</label>
+                <label style={styles.label}>Item ID</label>
                 <input
                   type="text"
                   name="item_id"
-                  placeholder="ID"
+                  placeholder="Contoh: ITM-001"
                   value={formData.item_id}
                   onChange={handleInputChange}
-                  style={styles.formInput}
+                  style={{
+                    ...styles.formInput,
+                    ...(isEdit ? styles.disabledInput : {})
+                  }}
+                  disabled={isEdit} // Primary Key tidak disarankan diubah saat edit
                   required
                 />
               </div>
@@ -366,7 +412,7 @@ function App() {
                 <input
                   type="text"
                   name="item_name"
-                  placeholder="Name"
+                  placeholder="Nama Barang"
                   value={formData.item_name}
                   onChange={handleInputChange}
                   style={styles.formInput}
@@ -379,7 +425,7 @@ function App() {
                 <input
                   type="number"
                   name="price"
-                  placeholder="Price"
+                  placeholder="Harga"
                   value={formData.price}
                   onChange={handleInputChange}
                   style={styles.formInput}
@@ -401,7 +447,7 @@ function App() {
                   style={styles.submitButton}
                   disabled={isSubmitting}
                 >
-                  {isSubmitting ? 'Menyimpan...' : 'Simpan'}
+                  {isSubmitting ? 'Menyimpan...' : isEdit ? 'Update' : 'Simpan'}
                 </button>
               </div>
             </form>
@@ -409,7 +455,7 @@ function App() {
         </div>
       )}
     </div>
-  )
+  );
 }
 
-export default App
+export default App;
